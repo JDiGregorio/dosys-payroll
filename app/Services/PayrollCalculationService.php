@@ -1310,6 +1310,7 @@ class PayrollCalculationService
         app(OctoberSecondHalfTimeCorrectionService::class)->adjustExpectation($review, $employee);
         app(MarcoOctoberSecondHalfOvertimeCorrectionService::class)->adjustExpectation($review, $employee);
         app(NovemberFirstHalfPayrollAdjustmentsService::class)->adjustExpectation($review, $employee);
+        app(NovemberSecondHalfPayrollAdjustmentsService::class)->adjustExpectation($review, $employee);
     }
 
     private function isRotatingSchedule(Employee $employee): bool

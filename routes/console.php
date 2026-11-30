@@ -13,6 +13,7 @@ use App\Services\OctoberSecondHalfTimeCorrectionService;
 use App\Services\MarcoOctoberSecondHalfOvertimeCorrectionService;
 use App\Services\OctoberFirstHalfBonusClassificationService;
 use App\Services\NovemberFirstHalfPayrollAdjustmentsService;
+use App\Services\NovemberSecondHalfPayrollAdjustmentsService;
 use App\Services\PayrollCalculationService;
 use App\Services\RotatingScheduleCorrectionService;
 use App\Services\SeptemberFirstHalfPayrollCorrectionsService;
@@ -31,6 +32,29 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 
 require __DIR__.'/trackabi-direct.php';
+
+Artisan::command('payroll:adjust-november-second-half {--period=13} {--apply : Guarda los ajustes; sin esta opción solo muestra la vista previa}', function (NovemberSecondHalfPayrollAdjustmentsService $service): int {
+    try {
+        $period = PayrollPeriod::query()->findOrFail((int) $this->option('period'));
+        $preview = $service->preview($period);
+        $this->table(['Empleado ID', 'Fecha', 'Ajuste', 'Estado actual', 'Pagables actuales (s)'], $preview['days']);
+        $this->line('Emely: '.$preview['maternity_days'].' días a verificar como OFF por maternidad.');
+        if (! $this->option('apply')) {
+            $this->info('Vista previa; no se modificaron datos.');
+
+            return self::SUCCESS;
+        }
+        foreach ($service->apply($period) as $label => $count) {
+            $this->line("{$label}: {$count}");
+        }
+
+        return self::SUCCESS;
+    } catch (\Throwable $exception) {
+        $this->error($exception->getMessage());
+
+        return self::FAILURE;
+    }
+})->purpose('Ajustes acotados del período 13 para Lourdes, Seily, Emely y Denisha.');
 
 Artisan::command('payroll:adjust-november-first-half {--period=12} {--apply : Guarda ajustes; sin esta opción solo muestra la vista previa}', function (NovemberFirstHalfPayrollAdjustmentsService $service): int {
     try {
