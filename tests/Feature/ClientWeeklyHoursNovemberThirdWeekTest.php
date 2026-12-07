@@ -17,6 +17,81 @@ class ClientWeeklyHoursNovemberThirdWeekTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_next_week_uses_period_thirteen_roster_and_remains_read_only(): void
+    {
+        $campaign = Campaign::query()->create(['name' => 'PALMETTO']);
+        $employee = Employee::query()->create([
+            'name' => 'Test Agent', 'trackabi_name' => 'Agent, Test', 'campaign_id' => $campaign->id,
+            'active' => true, 'daily_hours' => 8, 'ordinary_weekly_hours' => 40,
+        ]);
+        $period = PayrollPeriod::query()->create([
+            'id' => 13, 'name' => 'Noviembre segunda quincena',
+            'starts_at' => '2026-11-11', 'ends_at' => '2026-11-25', 'status' => 'en_revision',
+        ]);
+        PayrollResult::query()->create(['payroll_period_id' => $period->id, 'employee_id' => $employee->id]);
+        $directory = sys_get_temp_dir().'/client-weekly-next-'.uniqid();
+        mkdir($directory);
+        try {
+            foreach (CarbonPeriod::create('2026-11-23', '2026-11-29') as $date) {
+                $this->writeInsights($directory, $date->toDateString(), $date->isWeekday() ? '07:00' : '00:00');
+            }
+
+            $report = app(ClientWeeklyHoursNovemberThirdWeekService::class)->build(
+                $directory, $directory, [], false, '2026-11-23', '2026-11-29', collect(), 13,
+            );
+
+            $this->assertTrue($report['safe_to_send_client']);
+            $this->assertSame('2026-11-23', $report['from']);
+            $this->assertSame('2026-11-29', $report['to']);
+            $this->assertSame(40 * 3600, $report['grand_total_seconds']);
+            $this->assertSame(0, DailyTimeReview::query()->count());
+            $this->assertSame(0, TrackabiDailyActivity::query()->count());
+        } finally {
+            foreach (glob($directory.'/*') ?: [] as $file) {
+                unlink($file);
+            }
+            rmdir($directory);
+        }
+    }
+
+    public function test_confirmed_off_after_four_rotating_shifts_keeps_insights_but_bills_zero(): void
+    {
+        $campaign = Campaign::query()->create(['name' => 'AUTO FINANCE CENTER']);
+        $employee = Employee::query()->create([
+            'name' => 'Test Rotating Agent', 'trackabi_name' => 'Agent, Test',
+            'campaign_id' => $campaign->id, 'active' => true,
+            'daily_hours' => 11, 'ordinary_weekly_hours' => 44,
+        ]);
+        $period = PayrollPeriod::query()->create([
+            'id' => 13, 'name' => 'Noviembre segunda quincena',
+            'starts_at' => '2026-11-11', 'ends_at' => '2026-11-25', 'status' => 'en_revision',
+        ]);
+        PayrollResult::query()->create(['payroll_period_id' => $period->id, 'employee_id' => $employee->id]);
+        $directory = sys_get_temp_dir().'/client-weekly-off-'.uniqid();
+        mkdir($directory);
+        try {
+            foreach (CarbonPeriod::create('2026-11-23', '2026-11-29') as $date) {
+                $this->writeInsights($directory, $date->toDateString(), $date->isSunday() ? '03:20' : '00:00');
+            }
+
+            $report = app(ClientWeeklyHoursNovemberThirdWeekService::class)->build(
+                $directory, $directory, [], false, '2026-11-23', '2026-11-29', collect(), 13,
+                ['Test Rotating Agent|2026-11-29'],
+            );
+            $sunday = collect($report['days'])->firstWhere('date', '2026-11-29');
+
+            $this->assertTrue($report['safe_to_send_client']);
+            $this->assertSame(3 * 3600 + 20 * 60, $sunday['desktop_activity_seconds']);
+            $this->assertSame(0, $sunday['billable_seconds']);
+            $this->assertSame('SCHEDULED_OFF', $sunday['rule']);
+        } finally {
+            foreach (glob($directory.'/*') ?: [] as $file) {
+                unlink($file);
+            }
+            rmdir($directory);
+        }
+    }
+
     public function test_insights_week_is_read_only_and_capped_to_configured_weekly_hours(): void
     {
         $campaign = Campaign::query()->create(['name' => 'PALMETTO']);
